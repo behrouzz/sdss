@@ -22,10 +22,74 @@ SAS_URL = "https://data.sdss.org/sas/"
 def set_sas_url(url):
     """
     Choose the address of the Science Archive Server, for example
-    'https://dr20.sdss.org/sas/' when data.sdss.org does not answer
+    'https://dr20.sdss.org/sas/'. Usually not needed: when the server does
+    not answer, the downloads try its mirrors automatically (see sas_get).
     """
     global SAS_URL
     SAS_URL = url if url.endswith('/') else url + '/'
+
+
+# The same files are also served at https://drN.sdss.org/sas/ (N = 9 to
+# 20); each of these addresses gives access to all the releases.
+LATEST_RELEASE = 20
+OFFICIAL_SAS = "https://data.sdss.org/sas/"
+_SAS_PATTERN = re.compile(r'^https?://(data|dr\d+)\.sdss\.org/sas/(.*)$')
+# the address that answered last time, tried first by the next downloads
+_working_sas = None
+
+
+def sas_mirrors(release):
+    """Addresses of the SAS to try, in order, for a file of a release"""
+    chosen = SAS_URL if SAS_URL != OFFICIAL_SAS else None   # set_sas_url
+    urls = [chosen, _working_sas, OFFICIAL_SAS,
+            f"https://dr{release}.sdss.org/sas/",
+            f"https://dr{LATEST_RELEASE}.sdss.org/sas/"]
+    return list(dict.fromkeys(u for u in urls if u))
+
+
+def sas_get(url, timeout=300, connect_timeout=15):
+    """
+    Download a file of the Science Archive Server (SAS)
+
+    If the server does not answer (no connection, time-out or server
+    error), the same file is downloaded from the mirrors of the SAS:
+    https://drN.sdss.org/sas/ for the release N of the file, then the
+    mirror of the latest release. The address that worked is tried first
+    the next time. Other addresses are downloaded normally.
+
+    Returns:
+        requests.Response
+    """
+    global _working_sas
+    match = _SAS_PATTERN.match(url)
+    if url.startswith(SAS_URL):
+        path = url[len(SAS_URL):]
+    elif match:
+        path = match.group(2)
+    else:
+        response = requests.get(url, timeout=timeout)
+        response.raise_for_status()
+        return response
+
+    release = re.match(r'dr(\d+)/', path)
+    release = int(release.group(1)) if release else LATEST_RELEASE
+    errors = []
+    for base in sas_mirrors(release):
+        try:
+            response = requests.get(base + path,
+                                    timeout=(connect_timeout, timeout))
+        except (requests.ConnectionError, requests.Timeout) as e:
+            errors.append(f'{base}: {type(e).__name__}')
+            continue
+        if response.status_code >= 500:
+            errors.append(f'{base}: HTTP {response.status_code}')
+            continue
+        # a missing file (404) is missing on the mirrors too
+        response.raise_for_status()
+        _working_sas = base
+        return response
+    raise requests.ConnectionError(
+        f'No server of the SAS answered for {path}: ' + '; '.join(errors))
 
 
 def get_release(release=None):

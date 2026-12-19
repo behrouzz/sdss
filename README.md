@@ -16,6 +16,7 @@ The [Sloan Digital Sky Survey](https://www.sdss.org/) has taken images of a thir
 | get a spectrum of SDSS-I to SDSS-IV | `SpecObj`, `show_spect()` |
 | get a spectrum of SDSS-V | `sdssv_spec_url()`, `spec_file_df()` |
 | work with the original images (frames) and measure fluxes | `sdss.photometry` |
+| download any file of the SAS, with automatic mirrors | `sas_get()` |
 | choose the data release or the file server | `set_release()`, `set_sas_url()` |
 
 By default, everything uses the latest data release, **DR20**.
@@ -571,11 +572,21 @@ Milky Way Analogs
 
 ## The file server
 
-The files are downloaded from `https://data.sdss.org/sas/`. If this server does not answer, the same files are also at `https://dr20.sdss.org/sas/`:
+The files are downloaded from the official server, `https://data.sdss.org/sas/`. The same files are also served by mirrors, at `https://drN.sdss.org/sas/` (for example `https://dr20.sdss.org/sas/`). You do not need to do anything: **if the official server does not answer, the package automatically downloads the file from the mirror of its data release** (`dr17.sdss.org` for a file of DR17, for example), then from the mirror of the latest release. The server that worked is used first for the next downloads, so only the first download waits (15 seconds) for the official server.
+
+All the functions that download files use `sas_get()`, which you can also use for any other file of the SAS:
 
 ```python
 import sdss
 
+r = sdss.sas_get('https://data.sdss.org/sas/dr20/spectro/sdss/redux/26/spectra/lite/0285/spec-0285-51930-0184.fits')
+with open('spec-0285-51930-0184.fits', 'wb') as f:
+    f.write(r.content)
+```
+
+If you have your own copy of the SAS, or prefer a given server, choose it with `set_sas_url()`; it will then be tried first:
+
+```python
 sdss.set_sas_url('https://dr20.sdss.org/sas/')
 ```
 
@@ -586,7 +597,8 @@ sdss.set_sas_url('https://dr20.sdss.org/sas/')
 - `sql2df()` returns columns with their real types (numbers are no longer strings), sends any SQL correctly, and raises a `RuntimeError` with the message of the SkyServer.
 - New `sql2table()`, which returns an astropy `Table`.
 - `SpecObj` gives the right addresses of the files of all spectra of SDSS-I to SDSS-IV (also BOSS and eBOSS); `spec_df()` reads the spectrum from its FITS file; new attribute `survey`.
-- New `sdssv_spec_url()` and `spec_file_df()` for the spectra of SDSS-V, and `set_sas_url()`.
+- New `sdssv_spec_url()` and `spec_file_df()` for the spectra of SDSS-V.
+- Downloads switch automatically to the mirrors of the SAS when `data.sdss.org` does not answer (`sas_get()`, `set_sas_url()`).
 - `decode_specid()` returns `run2d` as a string, such as `'26'` or `'v5_13_2'`.
 - `hmsdms_to_deg()` is correct for negative declinations; the frame addresses of `sdss.photometry` work with DR20.
 - The function `download_frame()`, which no longer worked, was removed: use `sdss.photometry`.

@@ -1,11 +1,10 @@
 import io
-import requests
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from . import utils
 from .utils import (decode_objid, decode_specid, sql2df, binimg2array,
-                    img_cutout, get_release)
+                    img_cutout, get_release, sas_get)
 from .refs import photo_types
 
 
@@ -165,8 +164,7 @@ class SpecObj:
             url = self.spec_url(lite=lite)
             if filename is None:
                 filename = url.split('/')[-1]
-            response = requests.get(url, timeout=300)
-            response.raise_for_status()
+            response = sas_get(url)
             with open(path+filename, 'wb') as f:
                 f.write(response.content)
         else:
@@ -200,8 +198,7 @@ def spec_file_df(url):
     with the columns wavelength (angstrom), flux, ivar and model
     """
     from astropy.io import fits
-    response = requests.get(url, timeout=300)
-    response.raise_for_status()
+    response = sas_get(url)
     with fits.open(io.BytesIO(response.content)) as hdul:
         data = hdul['COADD'].data
         names = {n.lower(): n for n in data.columns.names}

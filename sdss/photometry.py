@@ -12,7 +12,7 @@ Frame data model:
 https://data.sdss.org//datamodel/files/BOSS_PHOTOOBJ/frames/RERUN/RUN/CAMCOL/frame.html
 """
 
-import bz2, requests
+import bz2
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -20,13 +20,12 @@ from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS
 from . import utils
-from .utils import decode_objid, sql2df, get_release
+from .utils import decode_objid, sql2df, get_release, sas_get
 
 
 def download_file(url, path=''):
     filename = url.rsplit('/', 1)[-1]
-    r = requests.get(url, allow_redirects=True, timeout=300)
-    r.raise_for_status()
+    r = sas_get(url)
     with open(path+filename, 'wb') as f:
         f.write(r.content)
 

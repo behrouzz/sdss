@@ -192,16 +192,98 @@ def test_sas_url():
         sdss.set_sas_url('https://data.sdss.org/sas/')
 
 
-# ---------- online ----------
-# SDSS_SAS=https://dr20.sdss.org/sas/ uses another address for the files
-
+# ---------- mirrors of the SAS ----------
 
 @pytest.fixture(autouse=True)
-def sas_from_environment(request):
-    if os.environ.get('SDSS_SAS') and request.node.name.startswith('test_online'):
-        sdss.set_sas_url(os.environ['SDSS_SAS'])
+def reset_sas():
     yield
     sdss.set_sas_url('https://data.sdss.org/sas/')
+    sdss.utils._working_sas = None
+
+
+class FakeSAS:
+    """Servers of the SAS, some of them down"""
+    def __init__(self, down=(), status=None):
+        self.down = down                  # hosts that do not answer
+        self.status = status or {}        # host -> HTTP status
+        self.sent = []
+
+    def get(self, url, params=None, timeout=None):
+        self.sent.append(url)
+        host = url.split('/')[2]
+        if host in self.down:
+            raise requests.ConnectTimeout('no answer')
+        r = FakeResponse('data', self.status.get(host, 200))
+        def raise_for_status():
+            if r.status_code >= 400:
+                raise requests.HTTPError(str(r.status_code))
+        r.raise_for_status = raise_for_status
+        return r
+
+
+URL20 = 'https://data.sdss.org/sas/dr20/spectro/a.fits'
+
+
+def test_sas_get_official_server(monkeypatch):
+    sas = FakeSAS()
+    monkeypatch.setattr(requests, 'get', sas.get)
+    sdss.sas_get(URL20)
+    assert sas.sent == [URL20]
+
+
+def test_sas_get_mirror_of_the_release(monkeypatch):
+    sas = FakeSAS(down=['data.sdss.org'])
+    monkeypatch.setattr(requests, 'get', sas.get)
+    sdss.sas_get('https://data.sdss.org/sas/dr17/eboss/a.fits')
+    assert sas.sent == ['https://data.sdss.org/sas/dr17/eboss/a.fits',
+                        'https://dr17.sdss.org/sas/dr17/eboss/a.fits']
+    # the next download starts with the mirror that worked
+    sas.sent.clear()
+    sdss.sas_get(URL20)
+    assert sas.sent == ['https://dr17.sdss.org/sas/dr20/spectro/a.fits']
+
+
+def test_sas_get_server_error_and_latest_mirror(monkeypatch):
+    sas = FakeSAS(down=['dr18.sdss.org'], status={'data.sdss.org': 503})
+    monkeypatch.setattr(requests, 'get', sas.get)
+    sdss.sas_get('https://data.sdss.org/sas/dr18/a.fits')
+    assert [u.split('/')[2] for u in sas.sent] == \
+        ['data.sdss.org', 'dr18.sdss.org', 'dr20.sdss.org']
+
+
+def test_sas_get_all_down(monkeypatch):
+    sas = FakeSAS(down=['data.sdss.org', 'dr20.sdss.org'])
+    monkeypatch.setattr(requests, 'get', sas.get)
+    with pytest.raises(requests.ConnectionError, match='No server'):
+        sdss.sas_get(URL20)
+    assert len(sas.sent) == 2
+
+
+def test_sas_get_missing_file_is_not_retried(monkeypatch):
+    sas = FakeSAS(status={'data.sdss.org': 404})
+    monkeypatch.setattr(requests, 'get', sas.get)
+    with pytest.raises(requests.HTTPError):
+        sdss.sas_get(URL20)
+    assert len(sas.sent) == 1
+
+
+def test_sas_get_chosen_server_first(monkeypatch):
+    sas = FakeSAS(down=['my.mirror.org'])
+    monkeypatch.setattr(requests, 'get', sas.get)
+    sdss.set_sas_url('https://my.mirror.org/sdss/sas/')
+    sdss.sas_get(sdssv_spec_url(104646, 59844, 1))
+    assert [u.split('/')[2] for u in sas.sent] == \
+        ['my.mirror.org', 'data.sdss.org']
+
+
+def test_sas_get_other_address(monkeypatch):
+    sas = FakeSAS()
+    monkeypatch.setattr(requests, 'get', sas.get)
+    sdss.sas_get('https://example.org/file.fits')
+    assert sas.sent == ['https://example.org/file.fits']
+
+
+# ---------- online ----------
 
 @online
 def test_online_query():
@@ -243,8 +325,8 @@ def test_online_files():
                 SpecObj(12768852975134464000).spec_url(),
                 sdssv_spec_url(104646, 59844, 27021597926478872),
                 frame_url(756, 2, 427, 'r')):
-        r = requests.head(url, timeout=120, allow_redirects=True)
-        assert r.status_code == 200, url
+        r = sdss.sas_get(url)
+        assert len(r.content) > 10000, url
 
 
 @online
