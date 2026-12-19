@@ -1,6 +1,27 @@
 [build-system]
-requires = [
-    "setuptools>=42",
-    "wheel"
-]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "sdss"
+version = "2.0.0"
+description = "A python package for retrieving and analysing data from SDSS (Sloan Digital Sky Survey)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.txt"]
+authors = [{name = "Behrouz Safari", email = "behrouz.safari@gmail.com"}]
+requires-python = ">=3.9"
+dependencies = ["numpy", "requests", "Pillow", "matplotlib", "pandas", "astropy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+Homepage = "https://github.com/behrouzz/sdss"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["sdss"]

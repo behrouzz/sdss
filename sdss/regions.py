@@ -1,12 +1,11 @@
-from urllib.request import urlopen, urlretrieve
 import matplotlib.pyplot as plt
-from .utils import (decode_objid, decode_specid, sql2df, binimg2array,
-                    img_cutout, show_spect, show_object)
+from .utils import sql2df, img_cutout
 
 
 class Region:
     # fov in degrees
-    def __init__(self, ra, dec, fov=0.033, width=300, height=300, opt='GS', query=''):
+    def __init__(self, ra, dec, fov=0.033, width=300, height=300, opt='GS', query='',
+                 release=None):
         self.ra, self.dec = ra, dec
         self.fov = fov
         self.width = width
@@ -14,12 +13,14 @@ class Region:
         self.opt = opt
         self.query = query
         self.data = None
+        self.release = release
     
     def download_data(self):
         scale = self.fov * (0.396127 / 0.033)
         self.data = img_cutout(ra=self.ra, dec=self.dec, scale=scale, 
                                width=self.width, height=self.height,
-                               opt=self.opt, query=self.query)
+                               opt=self.opt, query=self.query,
+                               release=self.release)
 
     def show(self, band='all', figsize=None):
         if self.data is None:
@@ -65,10 +66,7 @@ class Region:
         FROM dbo.fGetNearbyObjAllEq({self.ra},{self.dec},{radius}) AS f
         JOIN PhotoObj AS p ON p.objID = f.objID {max_g}
         ORDER BY f.distance"""
-        df = sql2df(scrip)
-        float_cols = ['distance','ra','dec','u','g','r','i','z']
-        df[float_cols] = df[float_cols].astype(float)
-        return df
+        return sql2df(scrip, self.release)
 
     def nearest_spects(self, radius=None, n_max=1000):
         """
@@ -83,8 +81,5 @@ class Region:
         FROM dbo.fGetNearbySpecObjEq({self.ra},{self.dec},{radius}) AS f
         JOIN SpecPhoto AS sp ON sp.specObjID = f.specObjID
         ORDER BY f.distance"""
-        df = sql2df(scrip)
-        float_cols = ['distance','ra','dec','u','g','r','i','z','redshift','zErr']
-        df[float_cols] = df[float_cols].astype(float)
-        return df
+        return sql2df(scrip, self.release)
 

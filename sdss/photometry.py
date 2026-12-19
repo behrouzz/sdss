@@ -19,13 +19,16 @@ import matplotlib.pyplot as plt
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS
-from .utils import decode_objid, sql2df
+from . import utils
+from .utils import decode_objid, sql2df, get_release
 
 
 def download_file(url, path=''):
     filename = url.rsplit('/', 1)[-1]
-    r = requests.get(url, allow_redirects=True)
-    open(path+filename, 'wb').write(r.content)
+    r = requests.get(url, allow_redirects=True, timeout=300)
+    r.raise_for_status()
+    with open(path+filename, 'wb') as f:
+        f.write(r.content)
 
 
 def frame_filename(objid):
@@ -37,7 +40,7 @@ def frame_filename(objid):
     return filename
 
 
-def get_df(objid):
+def get_df(objid, release=None):
     """
     Get coords and mags of all stars in an image frame as DataFrame
     """
@@ -52,19 +55,15 @@ def get_df(objid):
     AND field={dc['field']}
     """
 
-    df = sql2df(script)
-    df['objid'] = df['objid'].astype('int64')
-    df[['ra','dec','i','r','g']] = df[['ra','dec','i','r','g']].astype(float)
-    
+    df = sql2df(script, release)
+
     return df
 
 
 def df_radec2pixel(df, fits_file):
     
-    hdul = fits.open(fits_file)
-    img = hdul[0].data
-    wcs = WCS(hdul[0].header)
-    hdul.close()
+    with fits.open(fits_file) as hdul:
+        wcs = WCS(hdul[0].header)
 
     coords = SkyCoord(ra=df['ra'], dec=df['dec'], unit='deg')
     ls_ra_px = []
@@ -117,15 +116,26 @@ def obj_from_jpg(jpg_file, df, objid, n=50):
     return img.astype(int)
 
 
-def frames_url(run):
-    BASE = 'https://data.sdss.org//sas/dr17/eboss/photoObj/frames/301/'
+def frames_base(release=None):
+    # the imaging data did not change after DR17; from DR18 they are
+    # kept in the folder of the prior surveys
+    release = get_release(release)
+    if release > 17:
+        instrument = 'prior-surveys/sdss4-dr17-eboss'
+    elif release > 12:
+        instrument = 'eboss'
+    else:
+        instrument = 'boss'
+    return f"{utils.SAS_URL}dr{release}/{instrument}/photoObj/frames/"
+
+
+def frames_url(run, rerun=301, release=None):
     run6 = str(run).zfill(6)
-    url = BASE + run + f'/frames-run-{run6}.html'
-    return url
+    return frames_base(release) + f'{rerun}/{run}/frames-run-{run6}.html'
 
 
-def frame_url(run, camcol, field, band, rerun=301, dr=17, jpg=False):
-    BASE = f"https://data.sdss.org/sas/dr{dr}/eboss/photoObj/frames/"
+def frame_url(run, camcol, field, band, rerun=301, release=None, jpg=False):
+    BASE = frames_base(release)
     run6 = str(run).zfill(6)
     field = str(field).zfill(4)
     url = BASE + \
@@ -136,13 +146,15 @@ def frame_url(run, camcol, field, band, rerun=301, dr=17, jpg=False):
     return url
 
 
-def obj_frame_url(objid, band, jpg=False):
+def obj_frame_url(objid, band, jpg=False, release=None):
     dc = decode_objid(objid)
     url = frame_url(run=dc['run'],
                     camcol=dc['camcol'],
                     field=dc['field'],
                     band=band,
-                   jpg=jpg)
+                    rerun=dc['rerun'],
+                    release=release,
+                    jpg=jpg)
     return url
 
 

@@ -13,8 +13,110 @@ Install the latest version of *sdss* from [PyPI](https://pypi.org/project/sdss/)
 
     pip install sdss
 
-Requirements are *numpy*, *requests*, *Pillow*, *matplotlib*, *pandas* and *astropy*.
+Requirements are *numpy*, *requests*, *Pillow*, *matplotlib*, *pandas* and *astropy*. Python 3.9 or later is needed.
 Versions before 1.0.0 are not dependent on *astropy*.
+
+## What is new in version 2.0.0
+
+- The default data release is **DR20**. Choose another one with `sdss.set_release(17)`, or with the argument `release` of the functions.
+- `sql2df()` returns columns with their real types (numbers are numbers, not strings), sends any SQL correctly (with `+`, `%`, `&`, `#`, ...), and raises a clear error when the SkyServer refuses a query.
+- New `sql2table()`: the same as `sql2df()`, but returns an *astropy* `Table`.
+- `SpecObj` gives the right addresses of the files for all the spectra of SDSS-I to SDSS-IV (also BOSS and eBOSS), and `spec_df()` reads the spectrum from its FITS file.
+- New `sdssv_spec_url()` for the spectra of SDSS-V.
+- `decode_specid()` returns `run2d` as a string, like `'26'` or `'v5_13_2'`.
+- `hmsdms_to_deg()` is correct for negative declinations.
+
+## Queries
+
+Send an SQL query to the SkyServer with `sql2df` (returns a pandas DataFrame) or `sql2table` (returns an astropy Table):
+
+```python
+from sdss import sql2df
+
+df = sql2df("""
+SELECT TOP 3 objID, ra, dec, g, r
+FROM PhotoObj
+WHERE objID BETWEEN 1237648720693755918 AND 1237648720693755920
+""")
+print(df)
+print((df['g'] - df['r']).round(3).tolist())
+```
+
+Output:
+
+```
+                 objID          ra       dec         g         r
+0  1237648720693755918  179.689293 -0.454379  17.60256  16.82659
+1  1237648720693755919  179.691094 -0.452608  21.36761  21.11342
+2  1237648720693755920  179.688060 -0.451958  22.41618  21.64387
+[0.776, 0.254, 0.772]
+```
+
+```python
+from sdss import sql2table
+
+t = sql2table("SELECT class, COUNT(*) AS n FROM SpecObj GROUP BY class")
+print(t)
+```
+
+Output:
+
+```
+class     n
+------ -------
+GALAXY 2965945
+   QSO 1105286
+  STAR 1041493
+```
+
+To query another data release:
+
+```python
+import sdss
+
+df = sdss.sql2df("SELECT TOP 10 objID, ra, dec FROM PhotoObj", release=17)
+
+sdss.set_release(17)   # or change the default for all functions
+```
+
+## Spectra
+
+A spectrum of SDSS-I to SDSS-IV is a `SpecObj`:
+
+```python
+from sdss import SpecObj
+
+s = SpecObj(320932083365079040)
+s.download()
+print(s.plate, s.mjd, s.fiberID, s.mainClass, s.subClass, s.z)
+print(s.spec_url())
+```
+
+Output:
+
+```
+285 51930 184 GALAXY STARFORMING 0.09484052
+https://data.sdss.org/sas/dr20/spectro/sdss/redux/26/spectra/lite/0285/spec-0285-51930-0184.fits
+```
+
+`s.spec_df()` returns the spectrum as a DataFrame (wavelength in angstrom, flux, ivar and model), `s.download_spec()` saves the FITS file, and `s.show_spec()` shows the image of the spectrum made by the SkyServer.
+
+The spectra of SDSS-V (table `spAll`) are identified by their field, MJD and catalogid:
+
+```python
+from sdss import sdssv_spec_url, spec_file_df
+
+url = sdssv_spec_url(104646, 59844, 27021597926478872)
+df = spec_file_df(url)
+```
+
+If `data.sdss.org` does not answer, you can use another address for the files:
+
+```python
+import sdss
+
+sdss.set_sas_url('https://dr20.sdss.org/sas/')
+```
 
 ## Quick start
 
@@ -59,13 +161,13 @@ df_sp = reg.nearest_spects()
 
 ## Photometry example
 
-Let's download a frame, in fits and jpg, retrieve all of its objects.:
+Let's download a frame, in fits and jpg, and retrieve all of its objects:
 
 ```python
 from sdss.photometry import frame_filename, obj_frame_url, \
      download_file, unzip, get_df, df_radec2pixel
 
-objid = 1237646587710014999
+objid = 1237646587710013563
 
 zip_file = 'data/' + frame_filename(objid) + '.fits.bz2'
 fits_file = zip_file[:-4]
@@ -91,7 +193,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sdss.photometry import frame_filename, obj_from_jpg
 
-objid = 1237646587710014999
+objid = 1237646587710013563
 
 jpg_file = 'data/' + frame_filename(objid).replace('-r-', '-irg-') + '.jpg'
 
