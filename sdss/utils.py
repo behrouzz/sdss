@@ -118,6 +118,9 @@ def sql_csv(script, release=None):
         message = response.json()['ErrorMessage']
     except (ValueError, KeyError, TypeError):
         message = text[:500]
+    # the server often repeats lines of its message
+    lines = [x.strip() for x in str(message).splitlines() if x.strip()]
+    message = ' '.join(dict.fromkeys(lines))
     raise RuntimeError(f'SkyServer error ({response.status_code}): {message}')
 
 
