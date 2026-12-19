@@ -297,8 +297,8 @@ def test_online_query():
 
 
 @online
-def test_online_firewall_query():
-    # refused by the security filter of the x_results page of astroquery
+def test_online_query_with_equal_one():
+    # a query with '= 1', as used in the book
     t = sql2table('SELECT TOP 1 class FROM spAll WHERE specprimary = 1')
     assert len(t) == 1
 
